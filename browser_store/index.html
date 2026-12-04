@@ -1,0 +1,19 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"></head><body style="margin:0;padding:0"><script>
+// Streamlit component v1 protocol; no external JS or network dependency.
+const KEY = 'treino-pessoal-v1';
+let last = null;
+function send(type, data={}) { window.parent.postMessage({isStreamlitMessage:true,type,...data}, '*'); }
+function emit(value) { send('streamlit:setComponentValue',{value,dataType:'json'}); }
+window.addEventListener('message', e => {
+ if (e.source !== window.parent || !e.data || e.data.type !== 'streamlit:render') return;
+ const a=e.data.args||{}, pending=a.pending||null;
+ const signature=pending ? pending.token : 'read';
+ if (last===signature) return;
+ last=signature;
+ try {
+   if(pending){localStorage.setItem(KEY,JSON.stringify(pending.data));emit({status:'ok',token:pending.token,data:pending.data});}
+   else {const raw=localStorage.getItem(KEY);emit({status:'ok',token:null,data:raw?JSON.parse(raw):null});}
+ } catch(err) {emit({status:'error',token:pending?pending.token:null,message:String(err)});}
+});
+send('streamlit:componentReady',{apiVersion:1});send('streamlit:setFrameHeight',{height:1});
+</script></body></html>
