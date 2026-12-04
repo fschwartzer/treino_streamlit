@@ -6,10 +6,11 @@ import copy
 import csv
 import io
 import json
+import time
 import streamlit as st
 import streamlit.components.v1 as components
 from plan import PLAN, ORDER
-from model import blank, new_workout, item, progress, finish, previous, validate, exercises, next_letter
+from model import blank, new_workout, item, progress, finish, previous, validate, exercises, next_letter, series_progress, set_series, next_exercise
 
 ROOT=Path(__file__).resolve().parent
 BASE='https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/'
@@ -92,44 +93,51 @@ def last_entry(data,e,letter):
 
 
 def render_exercise(data,w,e,num):
-    entry=item(w,e); tag='✓' if entry['done'] else '○'
-    optional=' · opcional' if e['kind']=='minutes' else ''
+    entry=item(w,e)
     prefix=f"{w['uid']}_{e['id']}"
-    with st.expander(f"{tag} {num:02d}. {e['name']} · {prescription(e)}{optional}"):
-        image_pair(e)
-        st.write(e['cue'])
-        if e['rest']: st.caption(f"Descanso sugerido: {e['rest']} s"+(' · Esforço moderado, sem dor' if e['kind']=='mobility' else ' · 1–3 repetições em reserva'))
-        if e['rest']:
-            rest_timer(workout=w['uid'],exercise=e['id'],seconds=e['rest'],key=prefix+'_rest',default=None)
-        old=last_entry(data,e,w['letter'])
-        st.caption('O registro de carga e repetições é opcional. Campos vazios não contam como séries registradas.')
-        if e['load']:
-            st.caption('Anote a carga usando sempre a mesma convenção (por halter, total da barra ou carga indicada na máquina).')
-        with st.form(prefix+'_form',clear_on_submit=False):
+    st.subheader(f"{num:02d}. {e['name']}")
+    st.caption(prescription(e)+(' · opcional' if e['kind']=='minutes' else '')+f" · {e['rest']} s de descanso")
+    count=sum(x['done'] for x in entry['sets'])
+    st.caption(f'{count}/{e["sets"]} séries concluídas. Toque novamente para desmarcar.')
+    cols=st.columns(e['sets'])
+    for i,(col,series) in enumerate(zip(cols,entry['sets'])):
+        label=f"{'✓' if series['done'] else '○'} Série {i+1}"
+        if col.button(label,key=f'{prefix}_set_{i}',type='primary' if series['done'] else 'secondary',use_container_width=True):
+            completing=not series['done']
+            d=set_series(data,e,i,completing)
+            if completing:
+                if e['rest']:
+                    ss.rest_event={'token':uuid4().hex,'workout':w['uid'],'exercise':e['id'],'label':e['name'],'duration':e['rest'],'end':int(time.time()*1000)+e['rest']*1000}
+                if item(d['active'],e)['done']:
+                    following=next_exercise(d['active'],e['id'])
+                    if following is not None: ss.advance_to=following
+            save(d)
+    if entry['done']: st.success('Exercício concluído.')
+    with st.expander('Imagens e execução'):
+        image_pair(e); st.write(e['cue'])
+    with st.expander('Registrar cargas e repetições (opcional)'):
+        last_entry(data,e,w['letter'])
+        if e['load']: st.caption('Use sempre a mesma convenção de carga (por halter, total da barra ou máquina).')
+        with st.form(prefix+'_form'):
             values=[]
-            for i,s in enumerate(entry['sets']):
+            for i,series in enumerate(entry['sets']):
                 st.markdown(f'**Série {i+1}**')
                 if e['load']:
                     c1,c2=st.columns(2)
-                    kg=c1.number_input('Carga (kg)',min_value=0.0,max_value=2000.0,value=s['kg'],step=0.5,format='%.1f',key=f'{prefix}_{i}_kg')
-                    val=c2.number_input(unit(e),min_value=0,max_value=3600,value=s['value'],step=1,key=f'{prefix}_{i}_value')
+                    kg=c1.number_input('Carga (kg)',min_value=0.0,max_value=2000.0,value=series['kg'],step=0.5,format='%.1f',key=f'{prefix}_{i}_kg')
+                    val=c2.number_input(unit(e),min_value=0,max_value=3600,value=series['value'],step=1,key=f'{prefix}_{i}_value')
                 else:
                     kg=None
-                    val=st.number_input(unit(e),min_value=0,max_value=3600,value=s['value'],step=1,key=f'{prefix}_{i}_value')
-                values.append({'kg':kg,'value':val})
+                    val=st.number_input(unit(e),min_value=0,max_value=3600,value=series['value'],step=1,key=f'{prefix}_{i}_value')
+                values.append({'kg':kg,'value':val,'done':series['done']})
             note=st.text_input('Observação (opcional)',value=entry['note'],max_chars=1000,key=prefix+'_note')
-            b1,b2=st.columns(2)
-            save_only=b1.form_submit_button('Salvar séries',use_container_width=True)
-            mark=b2.form_submit_button('Concluir exercício' if not entry['done'] else 'Salvar concluído',type='primary',use_container_width=True)
-        if save_only or mark:
-            d=copy.deepcopy(data); d['active']['items'][e['id']]={'done':bool(mark or entry['done']),'sets':values,'note':note}; save(d)
-        if entry['done'] and st.button('Desmarcar conclusão',key=prefix+'_undo',use_container_width=True):
-            d=copy.deepcopy(data); d['active']['items'][e['id']]['done']=False; save(d)
+            if st.form_submit_button('Salvar registros',use_container_width=True):
+                d=copy.deepcopy(data);d['active']['items'][e['id']]={'done':entry['done'],'sets':values,'note':note};save(d)
 
 
 def csv_data(data):
     out=io.StringIO(); wr=csv.writer(out,delimiter=';')
-    wr.writerow(['data','ficha','exercicio','exercicio_concluido','serie','carga_kg','repeticoes','segundos','minutos','observacao','treino_completo'])
+    wr.writerow(['data','ficha','exercicio','exercicio_concluido','serie','serie_concluida','carga_kg','repeticoes','segundos','minutos','observacao','treino_completo'])
     for w in data['history']:
         for e in exercises(w['letter']):
             x=w['items'].get(e['id'])
@@ -138,7 +146,7 @@ def csv_data(data):
                 v=s['value']; k=e['kind']; note=x['note']
                 # Proteção contra interpretação de fórmulas em planilhas.
                 if note.lstrip().startswith(('=','+','-','@')): note="'"+note
-                wr.writerow([w['finished'],w['letter'],e['name'],x['done'],i+1,s['kg'],v if k in ('reps','mobility') else None,v if k=='seconds' else None,v if k=='minutes' else None,note,w['complete']])
+                wr.writerow([w['finished'],w['letter'],e['name'],x['done'],i+1,s['done'],s['kg'],v if k in ('reps','mobility') else None,v if k=='seconds' else None,v if k=='minutes' else None,note,w['complete']])
     return '\ufeff'+out.getvalue()
 
 
@@ -176,14 +184,32 @@ with tab1:
         st.header(f"{w['letter']} — {p['name']}")
         st.progress(done/total,text=f'{done}/{total} exercícios concluídos · {round(100*done/total)}%')
         st.caption(f"Iniciado em {date_label(w['started'])} · próxima ficha após finalizar: {next_letter(w['letter'])}")
-        for i,e in enumerate(exercises(w['letter']),1): render_exercise(data,w,e,i)
+        sd,stotal=series_progress(w)
+        st.caption(f'{sd}/{stotal} séries obrigatórias concluídas')
+        es=exercises(w['letter']); ids=[e['id'] for e in es]; by_id={e['id']:e for e in es}
+        selection_key=w['uid']+'_exercise_selection'
+        advance=ss.pop('advance_to',None)
+        if advance in ids: ss[selection_key]=advance
+        if ss.get(selection_key) not in ids: ss[selection_key]=next_exercise(w) or ids[-1]
+        def exercise_label(k):
+            e=by_id[k]; n=sum(x['done'] for x in item(w,e)['sets'])
+            return f"{'✓' if item(w,e)['done'] else '○'} {ids.index(k)+1:02d}. {e['name']} ({n}/{e['sets']})"
+        selected=st.selectbox('Exercício atual · toque para trocar',ids,format_func=exercise_label,key=selection_key)
+        e=by_id[selected]
+        rest_timer(workout=w['uid'],exercise=e['id'],label=e['name'],seconds=e['rest'] or 75,trigger=ss.get('rest_event'),key=w['uid']+'_global_timer',default=None)
+        render_exercise(data,w,e,ids.index(selected)+1)
+        cprev,cnext=st.columns(2)
+        if cprev.button('← Anterior',disabled=ids.index(selected)==0,use_container_width=True,key=w['uid']+'_prev'):
+            ss.advance_to=ids[ids.index(selected)-1];st.rerun()
+        if cnext.button('Próximo →',disabled=ids.index(selected)==len(ids)-1,use_container_width=True,key=w['uid']+'_next'):
+            ss.advance_to=ids[ids.index(selected)+1];st.rerun()
         st.divider()
         if done==total:
             if st.button('Finalizar treino e avançar ficha',type='primary',use_container_width=True): save(finish(data))
         else:
             st.info(f'Faltam {total-done} exercícios obrigatórios. O cardio é opcional e não impede a conclusão.')
             with st.expander('Finalizar treino parcial ou descartar'):
-                if done>0:
+                if any(s['done'] for x in w['items'].values() for s in x['sets']):
                     confirmed=st.checkbox('Confirmo que quero encerrar com exercícios pendentes.',key=w['uid']+'_partial')
                     if st.button('Finalizar parcial e avançar ficha',disabled=not confirmed,use_container_width=True): save(finish(data,True))
                 discard=st.checkbox('Confirmo que quero descartar este treino sem salvar no histórico.',key=w['uid']+'_discard')
@@ -219,10 +245,10 @@ with tab3:
                     if not x: continue
                     st.markdown(('✓ ' if x['done'] else '○ ')+e['name'])
                     for i,s in enumerate(x['sets']):
-                        if s['kg'] is None and s['value'] is None: continue
+                        if not s['done'] and s['kg'] is None and s['value'] is None: continue
                         kg=f"{s['kg']:g} kg · " if s['kg'] is not None else ''
                         value='—' if s['value'] is None else str(s['value'])
-                        st.caption(f"Série {i+1}: {kg}{value} {unit(e).lower()}")
+                        st.caption(f"{'✓' if s['done'] else '○'} Série {i+1}: {kg}{value} {unit(e).lower()}")
                     if x['note']: st.text(x['note'])
         st.download_button('Exportar histórico CSV',csv_data(data),'historico_treino.csv','text/csv',use_container_width=True)
 with tab4:

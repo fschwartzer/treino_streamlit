@@ -25,7 +25,7 @@ def new_workout(letter):
 
 
 def empty_item(ex):
-    return {'done':False,'sets':[{'kg':None,'value':None} for _ in range(ex['sets'])],'note':''}
+    return {'done':False,'sets':[{'kg':None,'value':None,'done':False} for _ in range(ex['sets'])],'note':''}
 
 
 def item(workout, ex):
@@ -35,6 +35,32 @@ def item(workout, ex):
 def progress(workout):
     required=PLAN[workout['letter']]['exercises']
     return sum(item(workout,e)['done'] for e in required),len(required)
+
+
+def series_progress(workout):
+    required=PLAN[workout['letter']]['exercises']
+    return sum(s['done'] for e in required for s in item(workout,e)['sets']),sum(e['sets'] for e in required)
+
+
+def set_series(data, ex, index, completed):
+    """Marca ou desmarca uma série, preservando os registros de carga."""
+    d=copy.deepcopy(data)
+    w=d['active']
+    if not w or ex['id'] not in {e['id'] for e in exercises(w['letter'])}:
+        raise ValueError('Exercício fora da ficha ativa.')
+    entry=copy.deepcopy(item(w,ex))
+    entry['sets'][index]['done']=bool(completed)
+    entry['done']=all(s['done'] for s in entry['sets'])
+    w['items'][ex['id']]=entry
+    return d
+
+
+def next_exercise(workout, current=None):
+    """Próximo pendente após o atual, voltando ao início se necessário."""
+    es=exercises(workout['letter'])
+    start=next((i+1 for i,e in enumerate(es) if e['id']==current),0)
+    ordered=es[start:]+es[:start]
+    return next((e['id'] for e in ordered if not item(workout,e)['done']),None)
 
 
 def next_letter(letter):
@@ -47,7 +73,7 @@ def finish(data, allow_partial=False):
     if not w: raise ValueError('Nenhum treino em andamento.')
     done,total=progress(w)
     if not allow_partial and done != total: raise ValueError('Ainda há exercícios pendentes.')
-    if done == 0: raise ValueError('Marque ao menos um exercício antes de finalizar.')
+    if not any(s['done'] for x in w['items'].values() for s in x['sets']): raise ValueError('Marque ao menos uma série antes de finalizar.')
     w['finished']=now(); w['complete']=done==total
     data['history'].append(w); data['next']=next_letter(w['letter']); data['active']=None
     return data
@@ -92,8 +118,10 @@ def validate(raw):
             ss=[]
             for s in x['sets']:
                 if not isinstance(s,dict): raise ValueError('Série inválida.')
-                ss.append({'kg':numeric(s.get('kg'),2000) if e['load'] else None,'value':numeric(s.get('value'),3600,True)})
-            out['items'][e['id']]={'done':x['done'],'sets':ss,'note':note}
+                completed=s.get('done',x['done'])  # Migração de backups antigos.
+                if type(completed) is not bool: raise ValueError('Conclusão de série inválida.')
+                ss.append({'kg':numeric(s.get('kg'),2000) if e['load'] else None,'value':numeric(s.get('value'),3600,True),'done':completed})
+            out['items'][e['id']]={'done':all(s['done'] for s in ss),'sets':ss,'note':note}
         if history:
             out['finished']=date(w['finished']); d,t=progress(out); out['complete']=d==t
         return out
