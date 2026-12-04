@@ -23,6 +23,7 @@ st.markdown('''<style>
 </style>''',unsafe_allow_html=True)
 
 bridge=components.declare_component('treino_browser_store',path=str(ROOT/'browser_store'))
+rest_timer=components.declare_component('treino_rest_timer',path=str(ROOT/'rest_timer'))
 ss=st.session_state
 response=bridge(pending=ss.get('pending'),key='treino_store',default=None)
 if 'data' not in ss:
@@ -98,6 +99,8 @@ def render_exercise(data,w,e,num):
         image_pair(e)
         st.write(e['cue'])
         if e['rest']: st.caption(f"Descanso sugerido: {e['rest']} s"+(' · Esforço moderado, sem dor' if e['kind']=='mobility' else ' · 1–3 repetições em reserva'))
+        if e['rest']:
+            rest_timer(workout=w['uid'],exercise=e['id'],seconds=e['rest'],key=prefix+'_rest',default=None)
         old=last_entry(data,e,w['letter'])
         st.caption('O registro de carga e repetições é opcional. Campos vazios não contam como séries registradas.')
         if e['load']:

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;color:var(--text,#fafafa)}
+.panel{padding:10px 12px;border:1px solid var(--line,#555);border-radius:10px;background:var(--surface,#222)}
+.top,.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.top{justify-content:space-between;margin-bottom:8px}
+#clock{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+#status{font-size:13px;font-weight:600} .ready{color:var(--text)} .running{color:var(--text)} .finished{color:var(--success,#36d399)}
+label{display:flex;align-items:center;gap:5px}input,button{font:inherit;min-height:42px;border:1px solid var(--line,#555);border-radius:8px;padding:7px 10px;color:var(--text);background:var(--bg,#111)}
+input{width:70px;text-align:center}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}#start{background:#087c51;color:white;border-color:#087c51;font-weight:700;flex:1}#cancel{flex:0 1 auto}
+.track{margin-top:9px;border-radius:5px;height:6px;background:var(--line,#555);overflow:hidden}#bar{height:100%;width:0;background:#16855c;transition:width .2s linear}#notice{font-size:12px;margin:6px 0 0;display:none}
+</style>
+</head>
+<body><div class="panel" id="panel">
+<div class="top"><div><strong>Intervalo de descanso</strong><div id="status" role="status" class="ready">Pronto para iniciar</div></div><div id="clock" aria-label="Tempo restante">--:--</div></div>
+<div class="controls"><label for="seconds">Segundos <input id="seconds" type="number" min="5" max="600" step="1" inputmode="numeric" value="75"></label><button id="start" type="button" disabled>Descanso</button><button id="cancel" type="button" disabled>Cancelar</button></div>
+<div class="track" aria-hidden="true"><div id="bar"></div></div><p id="notice"></p>
+</div>
+<script>
+'use strict';
+// A single timer per browser. Absolute timestamps prevent interval drift when backgrounded.
+const KEY='meu-treino-rest-v1';
+const $=id=>document.getElementById(id);
+const clock=$('clock'), status=$('status'), seconds=$('seconds'), start=$('start'), cancel=$('cancel'), bar=$('bar'), notice=$('notice');
+let workout=null, exercise=null, record=null, storageOK=true, initialized=false, priorStatus='';
+function send(type,data={}){window.parent.postMessage({isStreamlitMessage:true,type,...data},'*');}
+function frameHeight(){send('streamlit:setFrameHeight',{height:Math.ceil(document.documentElement.scrollHeight)+2});}
+function valid(r){return r&&typeof r.workout==='string'&&typeof r.exercise==='string'&&Number.isFinite(r.end)&&Number.isFinite(r.duration)&&r.duration>=5&&r.duration<=600;}
+function read(){try{const raw=localStorage.getItem(KEY);const r=raw?JSON.parse(raw):null;record=valid(r)?r:null;}catch(e){storageOK=false;}}
+function write(r){record=r;try{if(r)localStorage.setItem(KEY,JSON.stringify(r));else localStorage.removeItem(KEY);}catch(e){storageOK=false;}}
+function mine(){return record&&record.workout===workout&&record.exercise===exercise;}
+function duration(){const n=Number(seconds.value);return Number.isFinite(n)?Math.max(5,Math.min(600,Math.round(n))):75;}
+function format(n){return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+function render(){if(!initialized)return;
+ const active=mine();const remaining=active?Math.max(0,Math.ceil((record.end-Date.now())/1000)):duration();
+ const mode=active?(remaining?'running':'finished'):'ready';
+ clock.textContent=format(remaining);bar.style.width=active?`${Math.min(100,remaining/record.duration*100)}%`:'0%';
+ const message=mode==='running'?'Descansando…':mode==='finished'?'Descanso concluído!':'Pronto para iniciar';
+ if(priorStatus!==mode){status.textContent=message;status.className=mode;priorStatus=mode;}
+ start.textContent=mode==='running'?'Reiniciar':mode==='finished'?'Novo descanso':'Descanso';start.disabled=false;cancel.disabled=!active;
+ notice.style.display=storageOK?'none':'block';notice.textContent=storageOK?'':'Armazenamento bloqueado: o cronômetro funciona nesta abertura, mas pode ser perdido ao recarregar.';
+}
+start.addEventListener('click',()=>{if(!initialized)return;const d=duration();seconds.value=String(d);write({workout,exercise,duration:d,end:Date.now()+d*1000});render();frameHeight();});
+cancel.addEventListener('click',()=>{if(!mine())return;write(null);render();});
+seconds.addEventListener('input',render);
+window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null){read();render();}});
+document.addEventListener('visibilitychange',()=>{if(storageOK)read();render();});
+window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;
+ const a=e.data.args||{},theme=e.data.theme||{};
+ if(!initialized||workout!==a.workout||exercise!==a.exercise){workout=a.workout;exercise=a.exercise;seconds.value=String(a.seconds||75);read();if(mine())seconds.value=String(record.duration);initialized=true;}
+ const root=document.documentElement.style;for(const [k,v] of Object.entries({'--text':theme.textColor,'--bg':theme.backgroundColor,'--surface':theme.secondaryBackgroundColor,'--line':theme.base==='light'?'#c3c8cc':'#555','--success':theme.base==='light'?'#087c51':'#36d399'})){if(v)root.setProperty(k,v);}
+ render();frameHeight();
+});
+// No component-value messages: ticking does not cause a Python rerun.
+setInterval(render,250);if(typeof ResizeObserver!=='undefined')new ResizeObserver(frameHeight).observe($('panel'));
+send('streamlit:componentReady',{apiVersion:1});frameHeight();
+</script></body></html>

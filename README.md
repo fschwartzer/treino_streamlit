@@ -5,7 +5,7 @@ Aplicativo pessoal para a rotina de cinco fichas A–E (terça, quarta, sexta, s
 ## Publicar no Streamlit Community Cloud
 
 1. Crie um repositório no GitHub, por exemplo `meu-treino` (público ou privado conforme a disponibilidade da sua conta).
-2. Descompacte este ZIP e envie **todo o conteúdo** da pasta `treino_streamlit` para a raiz do repositório. Inclua `browser_store/`, `assets/` e `.streamlit/`.
+2. Descompacte este ZIP e envie **todo o conteúdo** da pasta `treino_streamlit` para a raiz do repositório. Inclua `browser_store/`, `rest_timer/`, `assets/` e `.streamlit/`.
 3. Acesse https://share.streamlit.io/ e conecte sua conta GitHub.
 4. Selecione **Create app / Deploy a public app from GitHub** (ou a opção correspondente à sua conta), repositório, branch `main` e arquivo principal `app.py`.
 5. Clique em Deploy. Nenhum segredo, API key ou banco de dados é necessário. A dependência está em `requirements.txt`.
@@ -50,3 +50,7 @@ O plano está em `plan.py`. As regras e validação do histórico estão em `mod
 ## Testes
 
 `python -m unittest -v test_model.py` testa a sequência, conclusão, recuperação de estado e rejeição de backups inválidos. O funcionamento visual e a persistência via iframe devem ser validados no navegador real: inicie A, marque um exercício, recarregue a página, verifique o registro, conclua A e confirme a próxima ficha B. Teste também o backup/restauração. O ambiente de geração não possui Streamlit instalado nem acesso direto à internet, portanto não foi possível executar a aplicação ou validar imagens e o navegador de ponta a ponta.
+
+## Cronômetro de descanso
+
+Abra um exercício no treino em andamento e toque em **Descanso** após uma série ou exercício. O campo de segundos vem preenchido com o intervalo de `plan.py` (30, 75, 120 ou 150 s); ajuste entre 5 e 600 segundos se desejar. O botão Reiniciar começa uma nova contagem e Cancelar interrompe. Ao zerar, aparece Descanso concluído. O cronômetro é visual, roda no navegador e não envia atualizações a cada segundo ao servidor. Um novo cronômetro substitui o anterior quando o armazenamento local está disponível. O horário final é guardado no navegador; se a tela dormir, a contagem é recalculada ao retornar, mas não há aviso sonoro nem garantia de notificação em segundo plano. Não altera os registros de séries, histórico ou backup.
